@@ -1,0 +1,21 @@
+# Example YAML configuration file for csv_to_pptx.py
+# All values are optional and will use defaults if not specified
+
+# Table positioning (in inches)
+left_margin: 0.5
+top_margin: 0.5
+
+# Table dimensions (in inches)
+table_width: 9.0
+table_height: 5.0
+
+# Header formatting
+font_size: 12  # Font size in points
+
+# Colors can be specified as:
+# - RGB: "R,G,B" with values 0-255 (e.g., "255,255,255" for white)
+# - Hex: "A3C477" (6 characters, no # prefix)
+
+font_color: "255,255,255"  # White text
+background_color: "1F4E79"  # Dark blue background (hex format)
+
