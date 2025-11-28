@@ -9,7 +9,21 @@ from pptx.util import Inches, Pt
 
 
 def parse_color(color_str):
-    """Parse color string in format 'R,G,B' or hex 'A3C477'."""
+    """Parse color string and return RGBColor object.
+
+    Supports two color formats:
+    - RGB format: 'R,G,B' where each value is 0-255 (e.g., '255,255,255')
+    - Hex format: 'A3C477' (6 characters, no # prefix)
+
+    Args:
+        color_str: Color string in RGB or hex format. Can be None or empty.
+
+    Returns:
+        RGBColor: RGBColor object with parsed color values, or None if color_str is empty.
+
+    Raises:
+        click.BadParameter: If color format is invalid or values are out of range.
+    """
     if not color_str:
         return None
 
@@ -45,7 +59,16 @@ def parse_color(color_str):
 
 
 def load_config(config_file):
-    """Load configuration from YAML file."""
+    """Load configuration from YAML file.
+
+    Args:
+        config_file: Path to YAML configuration file. Can be None or non-existent path.
+
+    Returns:
+        dict: Configuration dictionary loaded from YAML file. Returns empty dict if
+            file doesn't exist, is None, or if there's an error parsing the file.
+            Errors are logged as warnings but don't raise exceptions.
+    """
     if not config_file or not os.path.exists(config_file):
         return {}
 
@@ -62,7 +85,25 @@ def load_config(config_file):
 
 
 def get_config_value(cli_value, yaml_config, key, default):
-    """Get config value with priority: CLI > YAML > default."""
+    """Get configuration value with priority: CLI > YAML > default.
+
+    Resolves configuration values in the following priority order:
+    1. Command-line argument value (cli_value)
+    2. YAML configuration file value
+    3. Default value
+
+    Special handling for color values: converts to string and handles None/empty values.
+
+    Args:
+        cli_value: Value from command-line argument (can be None).
+        yaml_config: Dictionary containing YAML configuration values (can be None or empty).
+        key: Configuration key to look up in yaml_config.
+        default: Default value to return if neither CLI nor YAML provides a value.
+
+    Returns:
+        Any: Configuration value from CLI, YAML, or default (in that priority order).
+            For color values ending with '_color', returns string or default.
+    """
     if cli_value is not None:
         return cli_value
     if yaml_config and key in yaml_config:
@@ -78,7 +119,21 @@ def get_config_value(cli_value, yaml_config, key, default):
 
 
 def parse_column_indices(columns_str):
-    """Parse comma-separated 1-based column indices and return 0-based list preserving order."""
+    """Parse comma-separated 1-based column indices and return 0-based list.
+
+    Converts 1-based column indices (as specified by user) to 0-based indices
+    (for internal use). Removes duplicates while preserving order.
+
+    Args:
+        columns_str: Comma-separated string of 1-based column indices (e.g., '1,3,5').
+
+    Returns:
+        list[int]|None: List of 0-based column indices, or None if columns_str is empty.
+            Duplicates are removed but order is preserved.
+
+    Raises:
+        click.BadParameter: If column indices are invalid, non-numeric, or less than 1.
+    """
     if not columns_str:
         return None
 
@@ -101,14 +156,36 @@ def parse_column_indices(columns_str):
 
 
 def filter_rows(rows_data, max_rows):
-    """Filter rows to maximum number if specified."""
+    """Filter rows to maximum number if specified.
+
+    Args:
+        rows_data: List of rows (each row is a list of values).
+        max_rows: Maximum number of rows to keep. If None or <= 0, returns all rows.
+
+    Returns:
+        list: Filtered list of rows containing at most max_rows rows.
+            Returns original rows_data if max_rows is None or <= 0.
+    """
     if max_rows is not None and max_rows > 0:
         return rows_data[:max_rows]
     return rows_data
 
 
 def detect_delimiter(file_path):
-    """Detect whether file is CSV or TSV by checking extension and content."""
+    """Detect whether file is CSV or TSV by checking extension and content.
+
+    Detection strategy:
+    1. First checks file extension (.csv or .tsv)
+    2. If extension is unclear, analyzes first line to count tabs vs commas
+    3. Defaults to CSV if detection fails
+
+    Args:
+        file_path: Path to the input file.
+
+    Returns:
+        str: Delimiter character - ',' for CSV or '\\t' for TSV.
+            Defaults to ',' if detection fails.
+    """
     # Check file extension first
     file_ext = os.path.splitext(file_path)[1].lower()
     if file_ext == ".tsv":
@@ -134,7 +211,25 @@ def detect_delimiter(file_path):
 
 
 def filter_columns(rows_data, max_cols, column_indices):
-    """Filter and reorder columns by max_cols or column_indices (column_indices takes precedence)."""
+    """Filter and reorder columns by max_cols or column_indices.
+
+    Priority: column_indices takes precedence over max_cols.
+    - If column_indices is specified, uses those columns in the specified order.
+    - Otherwise, if max_cols is specified, limits to first N columns.
+    - Otherwise, returns all columns unchanged.
+
+    Args:
+        rows_data: List of rows (each row is a list of values). Must have at least one row.
+        max_cols: Maximum number of columns to keep (from the start). Can be None.
+        column_indices: List of 0-based column indices to keep and reorder. Can be None.
+
+    Returns:
+        list: Filtered list of rows with selected/reordered columns.
+            Returns original rows_data if both max_cols and column_indices are None.
+
+    Raises:
+        click.BadParameter: If any column index in column_indices is out of range.
+    """
     if not rows_data:
         return rows_data
 
@@ -156,7 +251,15 @@ def filter_columns(rows_data, max_cols, column_indices):
 
 
 def is_numeric(value):
-    """Check if a value can be converted to a float."""
+    """Check if a value can be converted to a float.
+
+    Args:
+        value: Value to check. Can be any type.
+
+    Returns:
+        bool: True if value can be converted to float, False otherwise.
+            Returns False for None or empty strings.
+    """
     if value is None or value == "":
         return False
     try:
@@ -167,7 +270,21 @@ def is_numeric(value):
 
 
 def format_with_significant_digits(value, sig_digits):
-    """Format a numeric value with specified number of significant digits."""
+    """Format a numeric value with specified number of significant digits.
+
+    Uses 'g' format which automatically chooses between fixed and scientific notation
+    while respecting the specified number of significant digits.
+
+    Args:
+        value: Value to format. Can be numeric or string representation of a number.
+        sig_digits: Number of significant digits to display. If None or <= 0,
+            returns string representation of value without formatting.
+
+    Returns:
+        str: Formatted string representation of the value.
+            Returns original string representation if value is not numeric or
+            if sig_digits is None or <= 0.
+    """
     if sig_digits is None or sig_digits <= 0:
         return str(value)
 
@@ -205,7 +322,31 @@ def create_table_slide(
     header_bold,
     significant_digits,
 ):
-    """Create a slide with a table and apply formatting."""
+    """Create a PowerPoint slide with a formatted table.
+
+    Creates a blank slide, adds a table with the specified data, and applies
+    formatting including fonts, colors, and numeric formatting. The first row
+    is treated as a header with separate formatting options.
+
+    Args:
+        prs: Presentation object to add the slide to.
+        rows_data: List of rows (each row is a list of cell values).
+            First row is treated as header.
+        num_cols: Number of columns in the table.
+        left_margin: Left margin position in inches.
+        top_margin: Top margin position in inches.
+        table_width: Table width in inches.
+        table_height: Table height in inches.
+        font_size: Font size in points for table cells.
+        font_color_rgb: RGBColor object for table cell text color.
+        header_font_size: Font size in points for header row (overrides font_size).
+        header_font_color_rgb: RGBColor object for header row text color.
+        background_color_rgb: RGBColor object for table cell background color.
+        header_background_color_rgb: RGBColor object for header row background color.
+        header_bold: Boolean indicating if header text should be bold.
+        significant_digits: Number of significant digits for numeric formatting.
+            If None or <= 0, no numeric formatting is applied.
+    """
     # Create blank slide
     slide = prs.slides.add_slide(prs.slide_layouts[6])
 
@@ -383,7 +524,35 @@ def main(
     max_rows_per_slide,
     significant_digits,
 ):
-    """Convert CSV or TSV file to PowerPoint presentation with formatted table."""
+    """Convert CSV or TSV file to PowerPoint presentation with formatted table.
+
+    Reads a CSV or TSV file, automatically detects the delimiter, applies optional
+    filtering and formatting, and creates a PowerPoint presentation with one or more
+    slides containing formatted tables.
+
+    Configuration values are resolved in priority order: CLI arguments > YAML config > defaults.
+
+    Args:
+        input_file: Path to input CSV or TSV file.
+        output: Output PowerPoint file name (default: 'output_presentation.pptx').
+        config: Path to YAML configuration file (optional).
+        left_margin: Left margin in inches (default: 0.5).
+        top_margin: Top margin in inches (default: 0.5).
+        table_width: Table width in inches (default: 9.0).
+        table_height: Table height in inches (default: 5.0).
+        font_size: Table font size in points (default: 11).
+        font_color: Table font color as 'R,G,B' or hex 'A3C477' (default: '0,0,0').
+        header_font_size: Header font size in points (default: 12).
+        header_font_color: Header font color (default: '255,255,255').
+        background_color: Table background color (default: '255,255,255').
+        header_background_color: Header background color (default: '31,78,121').
+        header_bold: Make header text bold (default: True).
+        max_rows: Maximum number of rows to include (default: all rows).
+        max_cols: Maximum number of columns to include (default: all columns).
+        columns: Comma-separated 1-based column indices to keep and reorder.
+        max_rows_per_slide: Maximum data rows per slide. Creates multiple slides if exceeded.
+        significant_digits: Number of significant digits for numeric columns (default: none).
+    """
     # Load YAML config
     yaml_config = load_config(config)
 
