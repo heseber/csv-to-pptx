@@ -266,7 +266,5 @@ Configuration values are resolved in the following priority order (highest to lo
 
 [Add your license information here]
 
-## Contributing
 
-[Add contribution guidelines here]
 
