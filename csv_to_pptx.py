@@ -107,6 +107,32 @@ def filter_rows(rows_data, max_rows):
     return rows_data
 
 
+def detect_delimiter(file_path):
+    """Detect whether file is CSV or TSV by checking extension and content."""
+    # Check file extension first
+    file_ext = os.path.splitext(file_path)[1].lower()
+    if file_ext == ".tsv":
+        return "\t"
+    elif file_ext == ".csv":
+        return ","
+
+    # If extension doesn't help, read first line and detect delimiter
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            first_line = f.readline()
+            tab_count = first_line.count("\t")
+            comma_count = first_line.count(",")
+
+            # If tabs are present and more than commas, it's TSV
+            if tab_count > 0 and tab_count >= comma_count:
+                return "\t"
+            # Otherwise default to CSV
+            return ","
+    except Exception:
+        # Default to CSV if detection fails
+        return ","
+
+
 def filter_columns(rows_data, max_cols, column_indices):
     """Filter and reorder columns by max_cols or column_indices (column_indices takes precedence)."""
     if not rows_data:
@@ -118,7 +144,7 @@ def filter_columns(rows_data, max_cols, column_indices):
         # Validate indices are within range
         if any(idx >= num_cols for idx in column_indices):
             raise click.BadParameter(
-                f"Column index out of range. CSV has {num_cols} columns (1-based indices 1-{num_cols})"
+                f"Column index out of range. File has {num_cols} columns (1-based indices 1-{num_cols})"
             )
         # Filter each row to keep only specified columns
         return [[row[idx] for idx in column_indices] for row in rows_data]
@@ -248,7 +274,7 @@ DEFAULTS = {
 
 
 @click.command()
-@click.argument("input_csv", type=click.Path(exists=True))
+@click.argument("input_file", type=click.Path(exists=True))
 @click.option(
     "--output",
     "-o",
@@ -337,7 +363,7 @@ DEFAULTS = {
     help="Number of significant digits to display for numeric columns (default: no formatting)",
 )
 def main(
-    input_csv,
+    input_file,
     output,
     config,
     left_margin,
@@ -357,7 +383,7 @@ def main(
     max_rows_per_slide,
     significant_digits,
 ):
-    """Convert CSV file to PowerPoint presentation with formatted table."""
+    """Convert CSV or TSV file to PowerPoint presentation with formatted table."""
     # Load YAML config
     yaml_config = load_config(config)
 
@@ -432,11 +458,14 @@ def main(
     if columns_str:
         column_indices = parse_column_indices(columns_str)
 
-    # Read CSV
+    # Detect delimiter (CSV or TSV)
+    delimiter = detect_delimiter(input_file)
+
+    # Read file (CSV or TSV)
     rows_data = []
-    with open(input_csv, "r", encoding="utf-8") as file:
-        csv_reader = csv.reader(file)
-        for row in csv_reader:
+    with open(input_file, "r", encoding="utf-8") as file:
+        reader = csv.reader(file, delimiter=delimiter)
+        for row in reader:
             rows_data.append(row)
 
     # Filter data before creating table
@@ -445,7 +474,7 @@ def main(
 
     # Separate header from data rows
     if not rows_data:
-        click.echo("Error: CSV file is empty or has no data.", err=True)
+        click.echo("Error: Input file is empty or has no data.", err=True)
         return
 
     header_row = rows_data[0]

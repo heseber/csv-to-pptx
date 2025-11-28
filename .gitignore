@@ -220,3 +220,4 @@ derived
 *.csv
 *.pptx
 ~$*.pptx
+config.turbine.yaml
