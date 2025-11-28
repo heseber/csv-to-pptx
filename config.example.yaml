@@ -9,13 +9,32 @@ top_margin: 0.5
 table_width: 9.0
 table_height: 5.0
 
-# Header formatting
-font_size: 12  # Font size in points
+# Table font formatting (applies to all cells)
+font_size: 11  # Table font size in points
+font_color: "0,0,0"  # Table font color (black)
 
+# Header font formatting (overrides table settings for header row)
+header_font_size: 12  # Header font size in points (overrides font_size)
+header_font_color: "255,255,255"  # Header font color (white, overrides font_color)
+header_bold: true  # Make header text bold (default: true)
+
+# Table background color (applies to all cells)
+background_color: "255,255,255"  # Table background color (white)
+
+# Header background color (overrides table background for header row)
 # Colors can be specified as:
 # - RGB: "R,G,B" with values 0-255 (e.g., "255,255,255" for white)
 # - Hex: "A3C477" (6 characters, no # prefix)
+header_background_color: "1F4E79"  # Header background color (dark blue, hex format)
 
-font_color: "255,255,255"  # White text
-background_color: "1F4E79"  # Dark blue background (hex format)
+# Border options
+border_color: "128,128,128"  # Border color (gray)
+border_width: 1.0  # Border width in points
+border_enabled: true  # Enable/disable borders (default: true)
+
+# Data filtering options
+# max_rows: 100  # Limit to first N rows (optional)
+# max_cols: 5    # Limit to first N columns (optional)
+# columns: "1,3,5"  # Keep only specified 1-based column indices (overrides max_cols if specified)
+# max_rows_per_slide: 30  # Maximum data rows per slide. Creates multiple slides if exceeded, with header repeated on each.
 
