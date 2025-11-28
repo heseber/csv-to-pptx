@@ -218,6 +218,7 @@ __marimo__/
 # Project-specific directories
 derived
 *.csv
+*.tsv
 *.pptx
 ~$*.pptx
 config.turbine.yaml
