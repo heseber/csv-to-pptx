@@ -1,13 +1,10 @@
 import csv
 import os
-import re
 
 import click
 import yaml
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.oxml import parse_xml
-from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 
@@ -16,7 +13,8 @@ def parse_color(color_str):
     if not color_str:
         return None
 
-    color_str = color_str.strip()
+    # Convert to string if not already (handles YAML values that might be other types)
+    color_str = str(color_str).strip()
 
     # Check if it's comma-separated RGB
     if "," in color_str:
@@ -46,26 +44,6 @@ def parse_color(color_str):
     )
 
 
-def rgb_to_hex(rgb_color):
-    """Convert RGBColor object to hex string."""
-    # RGBColor's string representation is already the hex value (e.g., "808080")
-    hex_str = str(rgb_color)
-    # Ensure it's uppercase and 6 characters
-    if len(hex_str) == 6 and all(c in "0123456789ABCDEFabcdef" for c in hex_str):
-        return hex_str.upper()
-    # If it's not in the expected format, try to extract from string representation
-    # RGBColor might be represented as "RGBColor(128, 128, 128)" in some cases
-    match = re.search(r"RGBColor\((\d+),\s*(\d+),\s*(\d+)\)", hex_str)
-    if match:
-        r, g, b = map(int, match.groups())
-        return f"{r:02X}{g:02X}{b:02X}"
-    # If still not found, try to find any 6-digit hex pattern
-    hex_match = re.search(r"([0-9A-Fa-f]{6})", hex_str)
-    if hex_match:
-        return hex_match.group(1).upper()
-    raise ValueError(f"Cannot extract hex color from RGBColor: {rgb_color}")
-
-
 def load_config(config_file):
     """Load configuration from YAML file."""
     if not config_file or not os.path.exists(config_file):
@@ -88,12 +66,19 @@ def get_config_value(cli_value, yaml_config, key, default):
     if cli_value is not None:
         return cli_value
     if yaml_config and key in yaml_config:
-        return yaml_config[key]
+        value = yaml_config[key]
+        # For color values, convert to string and handle None/empty values
+        if key.endswith("_color"):
+            if value is None or (isinstance(value, str) and not value.strip()):
+                return default
+            return str(value)
+        # For other values, return as-is (None values are valid for some options)
+        return value
     return default
 
 
 def parse_column_indices(columns_str):
-    """Parse comma-separated 1-based column indices and return 0-based list."""
+    """Parse comma-separated 1-based column indices and return 0-based list preserving order."""
     if not columns_str:
         return None
 
@@ -103,7 +88,14 @@ def parse_column_indices(columns_str):
         # Validate all indices are non-negative
         if any(idx < 0 for idx in indices):
             raise ValueError("Column indices must be >= 1")
-        return sorted(set(indices))  # Remove duplicates and sort
+        # Remove duplicates while preserving order
+        seen = set()
+        result = []
+        for idx in indices:
+            if idx not in seen:
+                seen.add(idx)
+                result.append(idx)
+        return result
     except ValueError as e:
         raise click.BadParameter(f"Invalid column indices: {e}")
 
@@ -116,7 +108,7 @@ def filter_rows(rows_data, max_rows):
 
 
 def filter_columns(rows_data, max_cols, column_indices):
-    """Filter columns by max_cols or column_indices (column_indices takes precedence)."""
+    """Filter and reorder columns by max_cols or column_indices (column_indices takes precedence)."""
     if not rows_data:
         return rows_data
 
@@ -137,6 +129,39 @@ def filter_columns(rows_data, max_cols, column_indices):
     return rows_data
 
 
+def is_numeric(value):
+    """Check if a value can be converted to a float."""
+    if value is None or value == "":
+        return False
+    try:
+        float(str(value).strip())
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def format_with_significant_digits(value, sig_digits):
+    """Format a numeric value with specified number of significant digits."""
+    if sig_digits is None or sig_digits <= 0:
+        return str(value)
+
+    if not is_numeric(value):
+        return str(value)
+
+    try:
+        num = float(str(value).strip())
+        # Handle zero specially
+        if num == 0:
+            return "0"
+
+        # Use g format which automatically chooses between fixed and scientific
+        # and respects significant digits
+        formatted = f"{num:.{sig_digits}g}"
+        return formatted
+    except (ValueError, TypeError, OverflowError):
+        return str(value)
+
+
 def create_table_slide(
     prs,
     rows_data,
@@ -152,9 +177,7 @@ def create_table_slide(
     background_color_rgb,
     header_background_color_rgb,
     header_bold,
-    border_color_rgb,
-    border_width,
-    border_enabled,
+    significant_digits,
 ):
     """Create a slide with a table and apply formatting."""
     # Create blank slide
@@ -176,7 +199,13 @@ def create_table_slide(
     for row_idx, row_data in enumerate(rows_data):
         for col_idx, cell_value in enumerate(row_data):
             cell = table.cell(row_idx, col_idx)
-            cell.text = str(cell_value)
+            # Format numeric values with significant digits if specified
+            if significant_digits is not None and significant_digits > 0:
+                cell.text = format_with_significant_digits(
+                    cell_value, significant_digits
+                )
+            else:
+                cell.text = str(cell_value)
 
             # Apply table font formatting to all cells
             for paragraph in cell.text_frame.paragraphs:
@@ -188,51 +217,6 @@ def create_table_slide(
             fill = cell.fill
             fill.solid()
             fill.fore_color.rgb = background_color_rgb
-
-            # Apply borders to all cells
-            # In python-pptx, borders must be set via the underlying XML
-            tc = cell._tc
-            tcPr = tc.get_or_add_tcPr()
-
-            if border_enabled and border_color_rgb is not None:
-                # Convert points to EMU (Pt().emu gives EMU value)
-                border_width_emu = Pt(border_width).emu
-                color_hex = rgb_to_hex(border_color_rgb)
-
-                # Table cell borders use a:tcBdr element with individual border sides
-                # Remove existing tcBdr if present
-                tcBdr_qn = qn("a:tcBdr")
-                existing_tcBdr = tcPr.find(tcBdr_qn)
-                if existing_tcBdr is not None:
-                    tcPr.remove(existing_tcBdr)
-
-                # Create tcBdr element with all borders
-                tcBdr_xml = (
-                    '<a:tcBdr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-                    '<a:top><a:ln w="%d"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:ln></a:top>'
-                    '<a:bottom><a:ln w="%d"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:ln></a:bottom>'
-                    '<a:left><a:ln w="%d"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:ln></a:left>'
-                    '<a:right><a:ln w="%d"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:ln></a:right>'
-                    "</a:tcBdr>"
-                    % (
-                        border_width_emu,
-                        color_hex,
-                        border_width_emu,
-                        color_hex,
-                        border_width_emu,
-                        color_hex,
-                        border_width_emu,
-                        color_hex,
-                    )
-                )
-                tcBdr_element = parse_xml(tcBdr_xml)
-                tcPr.append(tcBdr_element)
-            elif not border_enabled:
-                # Remove border elements to disable borders
-                tcBdr_qn = qn("a:tcBdr")
-                existing_tcBdr = tcPr.find(tcBdr_qn)
-                if existing_tcBdr is not None:
-                    tcPr.remove(existing_tcBdr)
 
             # Override formatting for header row (first row)
             if row_idx == 0:
@@ -259,9 +243,7 @@ DEFAULTS = {
     "header_font_color": "255,255,255",  # Header font color (overrides table font color)
     "background_color": "255,255,255",  # Table background color (white)
     "header_background_color": "31,78,121",  # Header background color (overrides table background, dark blue)
-    "border_color": "128,128,128",  # Border color (gray)
-    "border_width": 1.0,  # Border width in points
-    "border_enabled": True,  # Enable/disable borders
+    "significant_digits": None,  # Number of significant digits for numeric columns (None = no formatting)
 }
 
 
@@ -331,20 +313,6 @@ DEFAULTS = {
     help="Make header text bold (default: True)",
 )
 @click.option(
-    "--border-color",
-    help="Border color as 'R,G,B' or hex 'A3C477' (default: '128,128,128')",
-)
-@click.option(
-    "--border-width",
-    type=float,
-    help="Border width in points (default: 1.0)",
-)
-@click.option(
-    "--no-borders/--borders",
-    default=False,
-    help="Disable table borders (default: borders enabled)",
-)
-@click.option(
     "--max-rows",
     type=int,
     help="Maximum number of rows to include (default: all rows)",
@@ -356,12 +324,17 @@ DEFAULTS = {
 )
 @click.option(
     "--columns",
-    help="Comma-separated list of 1-based column indices to keep (e.g., '1,3,5'). Overrides --max-cols if specified.",
+    help="Comma-separated list of 1-based column indices to keep and reorder (e.g., '1,3,5'). Overrides --max-cols if specified. Columns will appear in the specified order.",
 )
 @click.option(
     "--max-rows-per-slide",
     type=int,
     help="Maximum number of data rows per slide. If exceeded, creates multiple slides with header repeated on each.",
+)
+@click.option(
+    "--significant-digits",
+    type=int,
+    help="Number of significant digits to display for numeric columns (default: no formatting)",
 )
 def main(
     input_csv,
@@ -378,13 +351,11 @@ def main(
     background_color,
     header_background_color,
     header_bold,
-    border_color,
-    border_width,
-    no_borders,
     max_rows,
     max_cols,
     columns,
     max_rows_per_slide,
+    significant_digits,
 ):
     """Convert CSV file to PowerPoint presentation with formatted table."""
     # Load YAML config
@@ -440,28 +411,20 @@ def main(
     header_background_color_rgb = parse_color(header_background_color_str)
     header_bold_val = get_config_value(header_bold, yaml_config, "header_bold", True)
 
-    # Get border settings
-    # Handle border_enabled: CLI --no-borders overrides YAML and defaults
-    border_enabled = DEFAULTS["border_enabled"]
-    if yaml_config and "border_enabled" in yaml_config:
-        border_enabled = yaml_config["border_enabled"]
-    if no_borders is not None:
-        border_enabled = not no_borders  # --no-borders means borders disabled
-
-    border_color_str = get_config_value(
-        border_color, yaml_config, "border_color", DEFAULTS["border_color"]
-    )
-    border_width_val = get_config_value(
-        border_width, yaml_config, "border_width", DEFAULTS["border_width"]
-    )
-    border_color_rgb = parse_color(border_color_str) if border_enabled else None
-
     # Get filtering options with priority: CLI > YAML > defaults
     max_rows_val = get_config_value(max_rows, yaml_config, "max_rows", None)
     max_cols_val = get_config_value(max_cols, yaml_config, "max_cols", None)
     columns_str = get_config_value(columns, yaml_config, "columns", None)
     max_rows_per_slide_val = get_config_value(
         max_rows_per_slide, yaml_config, "max_rows_per_slide", None
+    )
+
+    # Get significant digits option
+    significant_digits_val = get_config_value(
+        significant_digits,
+        yaml_config,
+        "significant_digits",
+        DEFAULTS["significant_digits"],
     )
 
     # Parse column indices if specified
@@ -523,9 +486,7 @@ def main(
                 background_color_rgb,
                 header_background_color_rgb,
                 header_bold_val,
-                border_color_rgb,
-                border_width_val,
-                border_enabled,
+                significant_digits_val,
             )
 
         click.echo(
@@ -549,9 +510,7 @@ def main(
             background_color_rgb,
             header_background_color_rgb,
             header_bold_val,
-            border_color_rgb,
-            border_width_val,
-            border_enabled,
+            significant_digits_val,
         )
         click.echo(f"✓ PowerPoint created with formatted table: {output}")
 

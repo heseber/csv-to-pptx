@@ -27,14 +27,12 @@ background_color: "255,255,255"  # Table background color (white)
 # - Hex: "A3C477" (6 characters, no # prefix)
 header_background_color: "1F4E79"  # Header background color (dark blue, hex format)
 
-# Border options
-border_color: "128,128,128"  # Border color (gray)
-border_width: 1.0  # Border width in points
-border_enabled: true  # Enable/disable borders (default: true)
-
 # Data filtering options
 # max_rows: 100  # Limit to first N rows (optional)
 # max_cols: 5    # Limit to first N columns (optional)
 # columns: "1,3,5"  # Keep only specified 1-based column indices (overrides max_cols if specified)
 # max_rows_per_slide: 30  # Maximum data rows per slide. Creates multiple slides if exceeded, with header repeated on each.
+
+# Numeric formatting
+# significant_digits: 3  # Number of significant digits to display for numeric columns (optional, default: no formatting)
 
